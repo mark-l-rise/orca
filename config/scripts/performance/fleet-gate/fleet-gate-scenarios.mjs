@@ -629,7 +629,45 @@ export function readSimLogs(simLogDir) {
   return { files, pendingAtEnd, ...out }
 }
 
+// Scratch proof: an unscoped tabs stream (what a phone or paired client takes through main's gate) still
+// gets terminal hook status; the desktop's chat-scoped stream does not.
+async function tabsStatusProof({ page, userDataDir }) {
+  const endpoint = readHookEndpoint(userDataDir)
+  const [pane] = await terminalPanes(page, 1, true)
+  if (!endpoint || !pane) {
+    return { note: 'no endpoint or pane', undriven: 'no endpoint or pane' }
+  }
+  await page.evaluate(async (worktreeId) => {
+    const counts = { unscoped: 0, unscopedTools: 0, scoped: 0, scopedTools: 0 }
+    window.__tabsProof = counts
+    const watch = (params, key) =>
+      window.api.runtime.subscribe({ method: 'session.tabs.subscribeAll', params }, (response) => {
+        const event = response?.result
+        if (!response?.ok || event?.type !== 'updated' || event.worktree !== worktreeId) return
+        counts[key] += 1
+        if (/"toolName":"(Bash|Read)"/.test(JSON.stringify(event))) counts[`${key}Tools`] += 1
+      })
+    await watch({}, 'unscoped')
+    await watch({ scope: 'agent-sessions' }, 'scoped')
+  }, pane.worktreeId)
+  await sleep(3_000)
+  await page.evaluate(() => {
+    const c = window.__tabsProof
+    c.unscoped = c.unscopedTools = c.scoped = c.scopedTools = 0
+  })
+  let posted = 0
+  for (let i = 0; i < 60; i += 1) {
+    if (await postHook(endpoint, pane, TURN[i % TURN.length])) posted += 1
+    await sleep(250)
+  }
+  await sleep(3_000)
+  const counts = await page.evaluate(() => window.__tabsProof)
+  console.log(`[tabs-proof] ${JSON.stringify({ posted, ...counts })}`)
+  return { note: `tabs-proof posted=${posted} ${JSON.stringify(counts)}` }
+}
+
 export const SCENARIOS = {
+  tabsproof: tabsStatusProof,
   idle: async ({ windowMs }) => {
     await sleep(windowMs)
     return { note: 'no input' }
