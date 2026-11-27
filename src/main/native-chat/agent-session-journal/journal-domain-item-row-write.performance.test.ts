@@ -57,6 +57,7 @@ it('a save that leaves every indexed value unchanged writes about one page', () 
       for (let call = 0; call < CALLS_PER_CHAT; call++) {
         writeJournalDomainCurrentItem(db, target, {
           item: toolCall(chat, call, 1),
+          ordinal: call + 1,
           hidden: false,
           ownerFence: 1
         })
@@ -74,6 +75,7 @@ it('a save that leaves every indexed value unchanged writes about one page', () 
         runJournalTransaction(db, () =>
           writeJournalDomainCurrentItem(db, target, {
             item: toolCall(chat, call, revision),
+            previous: { item: toolCall(chat, call, revision - 1), ordinal: call + 1, hidden: false },
             hidden: false,
             ownerFence: 1
           })
