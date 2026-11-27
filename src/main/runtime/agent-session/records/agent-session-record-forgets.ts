@@ -30,13 +30,18 @@ export abstract class AgentSessionRecordForgets extends AgentSessionRecordTabs {
     this.deletedChats = new DeletedChats(deletedChats)
   }
 
-  /** The chats that hold a message by this id: a send Orca lost track of, found again by its id. */
-  chatsHoldingMessage = async (messageId: string): Promise<string[]> => {
-    const result = await this.journalDatabase.readers.database({ kind: 'message-chats', messageId })
-    if (result.kind !== 'message-chats') {
+  /** The chats holding a run's prompt by its message id, and any holding a message that carries
+   *  the run: a send Orca lost track of, found again. */
+  chatsHoldingRun = async (messageId: string, runId: string) => {
+    const read = await this.journalDatabase.readers.database({
+      kind: 'run-chats',
+      messageId,
+      runId
+    })
+    if (read.kind !== 'run-chats') {
       throw new Error('journal reader returned no chats')
     }
-    return result.sessionIds
+    return { byMessage: read.byMessage, byRun: read.byRun }
   }
 
   protected refuseDeletedSession(sessionId: string): void {

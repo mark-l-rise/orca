@@ -11,26 +11,31 @@ import {
   automationRunOperationId
 } from '../launch/automation-run-operation'
 import type { AutomationRunReceipt } from '../launch/automation-run-receipt'
+import { runtimeBotGroups } from '../../bots/bot-group-runtime'
 import type { Automation } from '../../../shared/automations/automation-definition'
-import type { AutomationBotLauncher, AutomationLaunch } from '../launch/automation-launch'
-import type { Store } from '../../persistence/loading-store/store'
-import { resolveBotAutomationRunTarget } from '../bot-run-target'
 import type { AutomationService } from '../automation-service'
-import type { AutomationRunCompletionObservation } from './run-completion-watcher'
 
-/** The chat holding a self-sent run's prompt when Orca quit before saving it; null when no chat
- *  holds it, so the agent never got it. */
+/** Where a self-sent run's prompt went when Orca quit before saving its chat: the chat holding
+ *  it, or 'unsent' only when no chat and no group room holds it, so its agent never got it. Null
+ *  when a chat took it but can't be read (unreadable or deleted), or holds it from a build before
+ *  run-derived ids: the run can't be confirmed, and sending it again could reach the agent twice. */
 export async function selfSentRunReceipt(
   runtime: OrcaRuntimeService,
   run: Pick<AutomationRun, 'id' | 'createdAt'>
-): Promise<AutomationRunReceipt | null> {
+): Promise<AutomationRunReceipt | 'unsent' | null> {
   const messageId = automationRunOperationId(run, 'run-message')
   const records = await runtime.openAgentSessionRecordStore()
-  const [sessionId] = await records.chatsHoldingMessage(messageId)
-  const workspaceId = sessionId && records.getConversation(sessionId)?.location.workspaceId
-  return sessionId && workspaceId
-    ? { kind: 'chat', sessionId, workspaceId, messageId, accepted: true }
-    : null
+  const chats = await records.chatsHoldingRun(messageId, run.id)
+  // A room post owes its member's turn until startup's group delivery admits it.
+  const roomTurn = runtimeBotGroups(runtime)
+    .store.operationMessage(messageId)
+    ?.turns.find((turn) => turn.operationId === messageId)
+  const sessionId = chats.byMessage[0] ?? roomTurn?.sessionId
+  if (!sessionId) {
+    return chats.byRun.length === 0 ? 'unsent' : null
+  }
+  const workspaceId = records.getConversation(sessionId)?.location.workspaceId
+  return workspaceId ? { kind: 'chat', sessionId, workspaceId, messageId, accepted: true } : null
 }
 
 /** Sends a self-sent run's prompt that its chat kept unsent when Orca restarted. Sending consumes the
@@ -42,12 +47,13 @@ export async function sendRunPromptKeptAtRestart(
   const sessionId = run.chatSessionId
   await runtime.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
+  const opened = sessionId && (await host?.conversation(sessionId))
   const fence = sessionId ? host?.deps.store.getConversation(sessionId)?.currentFence : undefined
-  if (!host || !sessionId || fence === undefined) {
+  if (!host || !sessionId || !opened || fence === undefined) {
     return
   }
   const messageId = automationRunOperationId(run, 'run-message')
-  const { journal } = await host.conversation(sessionId)
+  const { journal } = opened
   const [submission, card] = await Promise.all([
     journal.reads.submission(messageId),
     journal.queuedMessages.get(messageId)
@@ -78,43 +84,37 @@ export async function sendRunPromptKeptAtRestart(
   }
 }
 
-/** Dispatches a self-sent run whose prompt no chat holds, so its agent never got it; its one send. */
-export async function dispatchUnsentRun(
-  deps: {
-    store: Store
-    service: Pick<AutomationService, 'markDispatchResult'>
-    botDispatcher: AutomationBotLauncher
-  },
+/** A self-sent run Orca quit before saving its chat: saved against the chat holding its prompt,
+ *  or dispatched once, through the same checks as any dispatch (precheck, fence, a paused or
+ *  missing target), when no chat holds it. Unchanged when it can't be confirmed. Throws once Orca
+ *  is quitting, so the next start finds the run as it was. */
+export async function recoverSelfSentRun(
+  runtime: OrcaRuntimeService,
+  service: Pick<AutomationService, 'resumeUnsentDispatch' | 'markDispatchResult'>,
   automation: Automation,
-  run: AutomationRun
-): Promise<AutomationRunCompletionObservation> {
-  const target = automation.bot && resolveBotAutomationRunTarget(deps.store, automation.bot)
-  if (!target || !target.ok) {
-    return { status: 'dispatch_failed', error: target ? target.error : null }
+  run: AutomationRun,
+  signal: AbortSignal
+): Promise<AutomationRun> {
+  const found = await selfSentRunReceipt(runtime, run)
+  signal.throwIfAborted()
+  if (found === 'unsent') {
+    // A dispatch Orca's quit cut short throws, and the watcher leaves an aborted run unsettled.
+    const dispatched = await service.resumeUnsentDispatch(automation, run)
+    signal.throwIfAborted()
+    return dispatched
   }
-  const dispatchedAt = Date.now()
-  let launch: AutomationLaunch
-  try {
-    launch = await deps.botDispatcher({ automation, run, target })
-  } catch (error) {
-    return {
-      status: 'dispatch_failed',
-      error: error instanceof Error ? error.message : String(error)
-    }
+  if (found?.kind !== 'chat') {
+    return run
   }
-  await deps.service.markDispatchResult({
+  return service.markDispatchResult({
     runId: run.id,
     status: 'dispatched',
     sessionKind: 'chat',
-    chatSessionId: launch.chatSessionId ?? null,
-    workspaceId: launch.workspaceId,
-    workspaceDisplayName: launch.workspaceDisplayName ?? null,
+    chatSessionId: found.sessionId,
+    workspaceId: found.workspaceId,
     terminalSessionId: null,
     terminalPaneKey: null,
     terminalPtyId: null,
-    dispatchedAt,
-    launchedAt: dispatchedAt,
     error: null
   })
-  return launch.completion ?? { status: 'dispatch_failed', error: null }
 }

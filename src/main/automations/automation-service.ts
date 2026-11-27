@@ -302,6 +302,11 @@ export class AutomationService {
     return runKeyedSerializedOperation(this.automationLanes, automationId, operation)
   }
 
+  /** Dispatches a run claimed before a restart whose prompt never reached its agent, through the
+   *  same checks as any dispatch. */
+  resumeUnsentDispatch = (automation: Automation, run: AutomationRun) =>
+    this.requestDispatch(automation, run, this.resolveTarget(automation), this.dispatchGeneration)
+
   private requestDispatch(
     automation: Automation,
     run: AutomationRun,

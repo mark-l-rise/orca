@@ -133,8 +133,10 @@ export async function requestAutomationDispatch(
     return current
   }
 
+  // Restart recovery passes a run claimed before the restart whose prompt never reached its agent.
+  const claimedFrom = run.status === 'dispatching' ? 'dispatching' : 'pending'
   run = readRun()
-  if (run.status !== 'pending') {
+  if (run.status !== claimedFrom) {
     return returnDurable(run)
   }
   let target = resolveCurrentTarget()
