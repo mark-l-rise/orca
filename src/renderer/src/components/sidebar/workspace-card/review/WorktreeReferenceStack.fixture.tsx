@@ -75,6 +75,10 @@ function peekFixture(states: ReviewState[]) {
       }
     ])
   )
+  return peekHost(items, details)
+}
+
+function peekHost(items: WorkspaceAttachment[], details: WorkspaceReferenceDetailsMap) {
   return defineFixture({
     width: 240,
     render: () => (
@@ -116,3 +120,28 @@ export const peekTenMixed = peekFixture([
   MERGED,
   CLOSED
 ])
+
+// Long keys and provider statuses must truncate inside the clamped peek, not widen it.
+const longJira: WorkspaceAttachment[] = ['PLATFORMRELIABILITY-104857', 'PLATFORMRELIABILITY-2'].map(
+  (identifier) => ({
+    provider: 'jira',
+    type: 'issue',
+    number: 0,
+    identifier,
+    url: `https://example.atlassian.net/browse/${identifier}`
+  })
+)
+export const peekLongLabels = peekHost(
+  longJira,
+  Object.fromEntries(
+    longJira.map((item, index) => [
+      getWorkspaceAttachmentKey(item),
+      {
+        title: 'Rotate the sample service credentials before the quarterly audit',
+        url: item.url ?? '',
+        stateName: index === 0 ? 'Waiting for customer approval from legal' : 'In Progress',
+        stateType: index === 0 ? 'unstarted' : 'started'
+      }
+    ])
+  )
+)

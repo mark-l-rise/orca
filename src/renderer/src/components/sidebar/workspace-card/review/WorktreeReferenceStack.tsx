@@ -170,11 +170,12 @@ function ReferencePeekRow({
       <span className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-3.5">
         <ReferenceGlyph item={item} details={details} />
       </span>
-      <span className="shrink-0 font-medium tabular-nums">
+      {/* Why: long keys or provider statuses truncate too, so the row never outgrows the clamped peek. */}
+      <span className="min-w-0 truncate font-medium tabular-nums">
         {workspaceAttachmentReferenceLabel(item, PEEK_LABELS)}
       </span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">{detail?.title}</span>
-      {status ? <span className="shrink-0 text-muted-foreground">{status}</span> : null}
+      {status ? <span className="min-w-0 truncate text-muted-foreground">{status}</span> : null}
     </li>
   )
 }
@@ -283,6 +284,8 @@ export function WorktreeReferenceStack({
         showArrow={false}
         // Why: a narrow window must shrink the peek (titles truncate) rather than push it off-screen.
         className="w-auto max-w-[min(18rem,var(--radix-tooltip-content-available-width))]"
+        // Why: portal events bubble through React to the card's details hover; this keeps it closed.
+        data-activity-thread-control=""
       >
         {/* Why: content padding and border sit outside the list, so it scrolls within the space left. */}
         <ul
