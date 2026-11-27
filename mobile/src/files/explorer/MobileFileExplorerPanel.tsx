@@ -33,7 +33,7 @@ import { fileDirectoryQuery, type DirectoryRead } from './mobile-file-explorer-o
 import { fileExplorerStylesSheet } from './mobile-file-explorer-styles'
 import { useMobileFileExplorerRows } from './mobile-file-explorer-rows'
 import { MobileFileExplorerRow } from './mobile-file-explorer-row'
-import { useMobileFileExplorerRowActions } from './mobile-file-explorer-row-actions-sheet'
+import { useMobileFileExplorerActions } from './use-mobile-file-explorer-actions'
 import { useMobileFileExplorerPaging } from './use-mobile-file-explorer-paging'
 import { useMobileFileExplorerDecorations } from './use-mobile-file-explorer-decorations'
 import { useMobileNativeChatFileSearch } from '../../session/native-chat/composer/attachments/use-mobile-native-chat-file-search'
@@ -174,7 +174,6 @@ export function MobileFileExplorerPanel(props: {
   )
   const [panelWidth, setPanelWidth] = useState(0)
   const [filterBarHeight, setFilterBarHeight] = useState(0)
-  const { openRowActions, rowActionsSheet } = useMobileFileExplorerRowActions()
   const insets = useSafeAreaInsets()
   const worktreeLabel = getWorktreeLabel(name, worktreeId, t)
 
@@ -289,6 +288,14 @@ export function MobileFileExplorerPanel(props: {
     },
     [embedded, hostId, name, onRequestClose, router, worktreeId]
   )
+  const { openRowActions, rootMenuButton, overlays } = useMobileFileExplorerActions({
+    hostId,
+    client,
+    target,
+    pagedListing: rootRead?.kind === 'directory',
+    setExpanded,
+    previewFile
+  })
 
   const renderItem: ListRenderItem<FileExplorerRow> = ({ item }) => {
     return (
@@ -325,6 +332,7 @@ export function MobileFileExplorerPanel(props: {
         )
       }
       title={t('files.fileExplorerPanel.title', 'Files')}
+      trailing={rootMenuButton}
       refreshing={refreshing}
       subtitle={
         rootRead?.kind === 'legacy' && rootRead.truncated
@@ -413,7 +421,7 @@ export function MobileFileExplorerPanel(props: {
           onCoveredHeightChange={setFilterBarHeight}
         />
       ) : null}
-      {rowActionsSheet}
+      {overlays(treeReady ? filterBarHeight : insets.bottom)}
     </View>
   )
 }
