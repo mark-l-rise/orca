@@ -1,6 +1,11 @@
 import type { AutomationUsageClient } from '../../shared/backend/backend-service-contract'
 import { observeAutomationChatRun } from './observation/runtime-chat-run-observer'
 import { readAutomationRunReceipt } from './launch/automation-run-receipt'
+import {
+  selfSentRunReceipt,
+  sendRunPromptKeptAtRestart,
+  dispatchUnsentRun
+} from './observation/self-sent-run-restart-recovery'
 import { publishedLaunchTarget } from './launch/automation-agent-run-result'
 import { launchAutomationChatAgent } from './launch/automation-chat-agent-launch'
 import { tuiAgentDisplayName } from '../../shared/agent-launch/catalog/tui-agent-display-names'
@@ -53,6 +58,7 @@ export function createRuntimeAutomationService(input: {
         store.listAutomations().find((entry) => entry.id === run.automationId)?.agentId
       )
   })
+  const selfSentRuns = botAutomationServiceOptions(runtime)
   const service = new AutomationService(store, {
     claudeUsage,
     codexUsage,
@@ -87,14 +93,16 @@ export function createRuntimeAutomationService(input: {
       observeCompletion: async (handle, options) => {
         let run = options.run
         if (run && handle.startsWith('automation:')) {
+          const automation = store.listAutomations().find((entry) => entry.id === run?.automationId)
+          const agent = tuiAgentDisplayName(automation?.agentId ?? 'Agent') ?? 'Agent'
           if (!run.chatSessionId) {
             const records = await runtime.openAgentSessionRecordStore()
-            const receipt = readAutomationRunReceipt(records, run)
-            const agent =
-              tuiAgentDisplayName(
-                store.listAutomations().find((entry) => entry.id === run?.automationId)?.agentId ??
-                  'Agent'
-              ) ?? 'Agent'
+            const receipt =
+              readAutomationRunReceipt(records, run) ??
+              (automation?.bot ? await selfSentRunReceipt(runtime, run) : null)
+            if (!receipt && automation?.bot) {
+              return dispatchUnsentRun({ store, service, ...selfSentRuns }, automation, run)
+            }
             if (!receipt) {
               return {
                 status: 'dispatch_failed',
@@ -130,20 +138,16 @@ export function createRuntimeAutomationService(input: {
           if (run.sessionKind === 'chat') {
             try {
               // A bot automation sends its own prompt; any other chat run is launched with a receipt.
-              const sentByRun = Boolean(
-                store.listAutomations().find((entry) => entry.id === run?.automationId)?.bot
-              )
+              const sentByRun = Boolean(automation?.bot)
+              if (sentByRun) {
+                await sendRunPromptKeptAtRestart(runtime, run)
+              }
               return await observeAutomationChatRun(runtime, run, options.signal, sentByRun)
             } catch (error) {
               if (options.signal.aborted) {
                 throw error
               }
               console.error('[automations] chat run observation failed:', error)
-              const agent =
-                tuiAgentDisplayName(
-                  store.listAutomations().find((entry) => entry.id === run?.automationId)
-                    ?.agentId ?? 'Agent'
-                ) ?? 'Agent'
               return {
                 status: 'dispatch_failed',
                 error: `${agent} stopped reporting this run's result. Open the chat before running again.`
@@ -167,7 +171,7 @@ export function createRuntimeAutomationService(input: {
     isHostQuitting: input.isHostQuitting,
     onAutomationsChanged: (payload) => runtime.notifyAutomationsChanged(payload),
     allowRemoteHostScheduling: input.allowRemoteHostScheduling,
-    ...botAutomationServiceOptions(runtime),
+    ...selfSentRuns,
     chatDispatcher: async (request) => {
       const { terminalHandle, ...launched } = await launchAutomationChatAgent(runtime, {
         ...request,

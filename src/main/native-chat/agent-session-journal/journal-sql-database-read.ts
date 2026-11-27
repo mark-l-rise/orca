@@ -51,6 +51,7 @@ export type JournalSqlDatabaseRead =
   | { kind: 'epoch'; sessionId: string }
   | { kind: 'sessions'; after: string | null }
   | { kind: 'chat-exists'; sessionId: string }
+  | { kind: 'message-chats'; messageId: string }
   | { kind: 'retired-heads'; after: string | null; through: string | null }
   | { kind: 'attachment-claims'; after: number }
   | { kind: 'attachment-sweeps'; after: string | null }
@@ -73,6 +74,7 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'epoch'; epoch: string | null }
   | { kind: 'sessions'; sessionIds: string[] }
   | { kind: 'chat-exists'; exists: boolean }
+  | { kind: 'message-chats'; sessionIds: string[] }
   | { kind: 'legacy-compares'; compares: JournalLegacyCompare[] }
   | { kind: 'retired-heads'; heads: JournalRetiredHead[]; through: string | null }
   | {
@@ -241,5 +243,17 @@ function read(
       }
     case 'deleted-chats':
       return { kind: 'deleted-chats', chats: readDeletedChats(db) }
+    case 'message-chats': {
+      // No index leads with message_id: callers read this once per lost send, never per message.
+      const rows = db
+        .prepare(`SELECT a.session_id FROM journal_submission_attempts a
+            JOIN journal_chat_state c ON c.session_id=a.session_id AND c.epoch=a.epoch
+            WHERE a.message_id=?1 AND a.current=1
+          UNION SELECT q.session_id FROM journal_queue_cards q
+            JOIN journal_chat_state c ON c.session_id=q.session_id AND c.epoch=q.epoch
+            WHERE q.message_id=?1`)
+        .all(operation.messageId)
+      return { kind: 'message-chats', sessionIds: rows.map((row) => String(row.session_id)) }
+    }
   }
 }
