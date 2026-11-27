@@ -1,6 +1,6 @@
 // A sliced pane admission must write exactly what the whole-partition load wrote, or the stored layout drifts.
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDefaultWorkspaceSession } from '../../../../shared/orca-profiles/constants'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { loadWorkspaceLayoutWithoutReport } from '../../../../shared/workspace-layout/persistence/workspace-layout-load'
@@ -197,6 +197,13 @@ describe.each([
   ['main-owned', true],
   ['window-owned', false]
 ])('%s layouts', (_name, main) => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it.each(CASES)('slices %s with the whole load’s result', (_case, runOf) => {
     mode.main = main
     const session = fleet()
