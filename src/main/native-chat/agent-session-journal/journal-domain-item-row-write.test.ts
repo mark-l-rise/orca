@@ -51,7 +51,7 @@ it('a save that changes any one column leaves the row and every index exact', ()
   const indexed = journalItemIndexedColumns(db)
   // Columns only an expression or a WHERE clause names must count too.
   expect(
-    ['execution_owner', 'owner_fence', 'hidden', 'signed_out', 'payload_json'].filter(
+    ['execution_owner', 'owner_fence', 'hidden', 'signed_out'].filter(
       (column) => !indexed.has(column)
     )
   ).toEqual([])

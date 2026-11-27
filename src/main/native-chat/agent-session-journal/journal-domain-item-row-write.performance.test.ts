@@ -22,6 +22,7 @@ const CHATS = 20
 const CALLS_PER_CHAT = 150
 
 function toolCall(chat: number, call: number, revision: number): AgentJournalRenderItem {
+  const head = `line\n`.repeat(40 + revision)
   return {
     itemId: `tool:${call}`,
     revision,
@@ -34,9 +35,9 @@ function toolCall(chat: number, call: number, revision: number): AgentJournalRen
       callId: `call-${chat}-${call}`,
       input: { command: `rg -n pattern src/${call}` },
       state: 'running',
-      output: `line\n`.repeat(40 + revision)
+      output: { head, byteLength: head.length, digest: `d${revision}`, truncated: false }
     }
-  } as AgentJournalRenderItem
+  }
 }
 
 it('a save that leaves every indexed value unchanged writes about one page', () => {
