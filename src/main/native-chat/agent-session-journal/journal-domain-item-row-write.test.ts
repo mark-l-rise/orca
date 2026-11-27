@@ -50,9 +50,11 @@ it('a save that changes any one column leaves the row and every index exact', ()
     .filter(({ name }) => !['session_id', 'epoch', 'item_id'].includes(name))
   const indexed = journalItemIndexedColumns(db)
   // Columns only an expression or a WHERE clause names must count too.
-  for (const column of ['execution_owner', 'owner_fence', 'hidden', 'signed_out', 'payload_json']) {
-    expect(indexed.has(column)).toBe(true)
-  }
+  expect(
+    ['execution_owner', 'owner_fence', 'hidden', 'signed_out', 'payload_json'].filter(
+      (column) => !indexed.has(column)
+    )
+  ).toEqual([])
 
   const row = (side: (name: string) => 0 | 1): JournalItemRowColumn[] =>
     columns.map(({ name, type }) => [name, value(name, type, side(name))])
